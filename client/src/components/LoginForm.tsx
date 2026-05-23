@@ -43,7 +43,9 @@ const LoginForm = () => {
 
       const { data } = await api.post('/login', payload);
       toast.success(data.message || 'Login successful!');
+      // localStorage.setItem('isLoggedIn', 'true');
       localStorage.setItem('isLoggedIn', 'true');
+localStorage.setItem('studentId', data.student._id);
       navigate('/students');
     } catch (err: unknown) {
       const message =

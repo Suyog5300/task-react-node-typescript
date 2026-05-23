@@ -27,28 +27,106 @@ const decryptStudentData = (student: Record<string, string>) => ({
 });
 
 // POST /api/register
+// POST /api/register
 export const registerStudent = async (req: Request, res: Response): Promise<void> => {
   try {
     const body = req.body as Record<string, string>;
 
-    // At this point body fields are already Level-1 encrypted by frontend
-    // Backend applies Level-2 encryption before storing
-    const encryptedData = encryptStudentData(body);
+    let plainEmail: string;
+    let plainPhone: string;
+    try {
+      plainEmail = decryptFrontendField(body.email);
+      plainPhone = decryptFrontendField(body.phone);
+    } catch {
+      res.status(400).json({ message: 'Invalid payload' });
+      return;
+    }
 
+    const allStudents = await Student.find({}, { email: 1, phone: 1 });
+    for (const s of allStudents) {
+      try {
+        const existingEmail = decryptFrontendField(decryptField(s.email));
+        if (existingEmail === plainEmail) {
+          res.status(409).json({ message: 'Email already registered' });
+          return;
+        }
+        const existingPhone = decryptFrontendField(decryptField(s.phone));
+        if (existingPhone === plainPhone) {
+          res.status(409).json({ message: 'Phone number already registered' });
+          return;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    const encryptedData = encryptStudentData(body);
     const student = new Student(encryptedData);
     const saved = await student.save();
 
     res.status(201).json({ message: 'Student registered successfully', id: saved._id });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Server error';
-    if (msg.includes('duplicate key') || msg.includes('E11000')) {
-      res.status(409).json({ message: 'Email already registered' });
-    } else {
-      res.status(500).json({ message: msg });
-    }
+    res.status(500).json({ message: msg });
   }
 };
 
+// PUT /api/student/:id
+export const updateStudent = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const body = req.body as Record<string, string>;
+
+    // Duplicate email check — exclude the student being updated
+    let plainEmail: string;
+    try {
+      plainEmail = decryptFrontendField(body.email);
+    } catch {
+      res.status(400).json({ message: 'Invalid payload' });
+      return;
+    }
+
+    const allStudents = await Student.find({ _id: { $ne: id } }, { email: 1 });
+    for (const s of allStudents) {
+      try {
+        const existing = decryptFrontendField(decryptField(s.email));
+        if (existing === plainEmail) {
+          res.status(409).json({ message: 'Email already in use by another account' });
+          return;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    const encryptedData = encryptStudentData(body);
+    const updated = await Student.findByIdAndUpdate(id, encryptedData, { new: true });
+
+    if (!updated) {
+      res.status(404).json({ message: 'Student not found' });
+      return;
+    }
+
+    res.status(200).json({ message: 'Student updated successfully' });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Server error';
+    res.status(500).json({ message: msg });
+  }
+};
+
+// GET /api/student/:id  — used to verify the session is still valid
+export const getStudentById = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const student = await Student.findById(req.params.id);
+    if (!student) {
+      res.status(404).json({ message: 'Student not found' });
+      return;
+    }
+    res.status(200).json({ exists: true });
+  } catch {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
 // GET /api/students
 export const getAllStudents = async (_req: Request, res: Response): Promise<void> => {
   try {
@@ -77,26 +155,6 @@ export const getAllStudents = async (_req: Request, res: Response): Promise<void
   }
 };
 
-// PUT /api/student/:id
-export const updateStudent = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { id } = req.params;
-    const body = req.body as Record<string, string>;
-
-    const encryptedData = encryptStudentData(body);
-    const updated = await Student.findByIdAndUpdate(id, encryptedData, { new: true });
-
-    if (!updated) {
-      res.status(404).json({ message: 'Student not found' });
-      return;
-    }
-
-    res.status(200).json({ message: 'Student updated successfully' });
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : 'Server error';
-    res.status(500).json({ message: msg });
-  }
-};
 
 // DELETE /api/student/:id
 export const deleteStudent = async (req: Request, res: Response): Promise<void> => {

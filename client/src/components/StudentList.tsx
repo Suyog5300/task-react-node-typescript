@@ -3,6 +3,8 @@ import toast from 'react-hot-toast';
 import api from '../utils/api';
 import { decryptStudentResponse } from '../utils/crypto';
 import StudentForm, { StudentData } from './StudentForm';
+import useAuthGuard from '../utils/useAuthGuard';
+import { useNavigate } from 'react-router-dom';
 
 interface RawStudent {
   _id: string;
@@ -29,6 +31,9 @@ interface Student {
 }
 
 const StudentList = () => {
+   useAuthGuard();
+   const navigate = useNavigate();
+   const loggedInId = localStorage.getItem('studentId'); // ← add this
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [editStudent, setEditStudent] = useState<StudentData | null>(null);
@@ -67,11 +72,19 @@ const StudentList = () => {
   const handleDelete = async (id: string) => {
     try {
       await api.delete(`/student/${id}`);
-      toast.success('Student deleted');
+      toast.success('Account deleted');
       setDeleteId(null);
-      fetchStudents();
+
+      if (id === loggedInId) {
+        // Self-delete → clear session and go to login
+        localStorage.removeItem('isLoggedIn');
+        localStorage.removeItem('studentId');
+        navigate('/');
+      } else {
+        fetchStudents();
+      }
     } catch {
-      toast.error('Failed to delete student');
+      toast.error('Failed to delete');
     }
   };
 
@@ -169,12 +182,14 @@ const StudentList = () => {
                   <td><span className="badge">{s.gender}</span></td>
                   <td>{s.courseEnrolled}</td>
                   <td className="address-cell">{s.address}</td>
-                  <td>
-                    <div className="action-btns">
-                      <button className="btn-edit" onClick={() => handleEdit(s)}>✏️</button>
-                      <button className="btn-delete" onClick={() => setDeleteId(s._id)}>🗑️</button>
-                    </div>
-                  </td>
+  <td>
+    <div className="action-btns">
+      <button className="btn-edit" onClick={() => handleEdit(s)}>✏️</button>
+      {s._id === loggedInId && (                        // ← only own row
+        <button className="btn-delete" onClick={() => setDeleteId(s._id)}>🗑️</button>
+      )}
+    </div>
+  </td>
                 </tr>
               ))}
             </tbody>
